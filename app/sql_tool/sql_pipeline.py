@@ -9,12 +9,11 @@ load_dotenv()
 os.environ["GOOGLE_API_KEY"] = os.getenv("gemini")
 DB_PATH = "data/nexuscorp.db"
 
-
-# ---------------------------
 # LLM INITIALIZATION
-# ---------------------------
 
 def get_llm():
+    """Intializing the llm"""
+
     api_key = os.getenv("GOOGLE_API_KEY")
 
     if not api_key:
@@ -27,9 +26,7 @@ def get_llm():
     )
 
 
-# ---------------------------
 # SQL GENERATION
-# ---------------------------
 
 def clean_sql_output(raw_sql: str) -> str:
     """
@@ -95,9 +92,8 @@ User Question:
     return sql_query
 
 
-# ---------------------------
+
 # SQL EXECUTION
-# ---------------------------
 
 def execute_sql_query(sql_query: str):
     conn = sqlite3.connect(DB_PATH)
@@ -119,10 +115,7 @@ def execute_sql_query(sql_query: str):
         conn.close()
         return None, str(e)
 
-
-# ---------------------------
 # FINAL ANSWER GENERATION
-# ---------------------------
 
 def generate_final_answer(user_query: str, columns, results):
     prompt = f"""
@@ -144,9 +137,7 @@ Provide a clear and concise natural language answer.
     return response.content.strip()
 
 
-# ---------------------------
 # MAIN PIPELINE FUNCTION
-# ---------------------------
 
 def run_sql_pipeline(user_query: str):
     try:
