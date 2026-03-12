@@ -17,5 +17,7 @@ def answer_query(user_query: str):
 if __name__ == "__main__":
     while True:
         query = input("\nAsk NexusCorp AI: ")
+        if query.strip().lower()=="bye":
+            break
         response = answer_query(query)
         print("\nFinal Answer:\n", response)
