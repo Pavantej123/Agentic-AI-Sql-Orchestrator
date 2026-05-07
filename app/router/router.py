@@ -19,8 +19,8 @@ def get_llm():
 def route_query(user_query: str) -> str:
     """
     Decide whether the query requires:
-    - RAG (policy questions)
-    - SQL (employee database questions)
+    - RAG (Report related questions)
+    - SQL (sales and other aggregations related questions)
     """
 
     prompt = f"""
@@ -29,18 +29,25 @@ You are a routing assistant.
 We have two tools:
 
 1) RAG Tool
-   - Used for company policies
-   - Remote work
-   - Travel policy
-   - Security rules
-   - Ethics guidelines
+   - reports related question,
+   - quick insights,
+   - summary answers
 
 2) SQL Tool
-   - Used for employee database queries
-   - Salary
-   - Leave balance
-   - Department
-   - Employee names
+    Product_ID TEXT,
+    Sale_Date TEXT,
+    Sales_Rep TEXT,
+    Region TEXT,
+    Sales_Amount REAL,
+    Quantity_Sold INTEGER,
+    Product_Category TEXT,
+    Unit_Cost REAL,
+    Unit_Price REAL,
+    Customer_Type TEXT,
+    Discount REAL,
+    Payment_Method TEXT,
+    Sales_Channel TEXT,
+    Region_and_Sales_Rep TEXT
 
 Analyze the user query and return ONLY one word:
 

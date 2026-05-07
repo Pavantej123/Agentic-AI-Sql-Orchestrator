@@ -12,3 +12,7 @@ uvicorn
 sqlalchemy
 faker
 python-dotenv
+langsmith
+chromadb
+huggingface-hub
+pymupdf

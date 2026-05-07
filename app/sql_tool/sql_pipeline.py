@@ -4,12 +4,12 @@ import sqlite3
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-# Load environment variables
+
 load_dotenv()
 os.environ["GOOGLE_API_KEY"] = os.getenv("gemini")
-DB_PATH = "data/nexuscorp.db"
+DB_PATH = "data/database.db"
 
-# LLM INITIALIZATION
+
 
 def get_llm():
     """Intializing the llm"""
@@ -26,16 +26,14 @@ def get_llm():
     )
 
 
-# SQL GENERATION
 
 def clean_sql_output(raw_sql: str) -> str:
     """
     Cleans LLM output by removing markdown formatting and extra text.
     """
-    # Remove markdown code blocks
     raw_sql = re.sub(r"```sql|```sqlite|```", "", raw_sql, flags=re.IGNORECASE)
 
-    # Remove leading/trailing whitespace
+    
     cleaned_sql = raw_sql.strip()
 
     return cleaned_sql
@@ -60,17 +58,27 @@ You are a SQL expert.
 
 We have a SQLite database with table:
 
-employees(
-    id INTEGER,
-    name TEXT,
-    dept TEXT,
-    leave_balance INTEGER,
-    salary INTEGER
-)
+sales(
+    Product_ID TEXT,
+    Sale_Date TEXT,
+    Sales_Rep TEXT,
+    Region TEXT,
+    Sales_Amount REAL,
+    Quantity_Sold INTEGER,
+    Product_Category TEXT,
+    Unit_Cost REAL,
+    Unit_Price REAL,
+    Customer_Type TEXT,
+    Discount REAL,
+    Payment_Method TEXT,
+    Sales_Channel TEXT,
+    Region_and_Sales_Rep TEXT
+    )
 
 Convert the user question into a valid SQLite SQL query.
 
 Rules:
+
 - Return ONLY the SQL query.
 - Do NOT explain.
 - Do NOT use markdown formatting.
@@ -93,7 +101,6 @@ User Question:
 
 
 
-# SQL EXECUTION
 
 def execute_sql_query(sql_query: str):
     conn = sqlite3.connect(DB_PATH)
@@ -115,7 +122,7 @@ def execute_sql_query(sql_query: str):
         conn.close()
         return None, str(e)
 
-# FINAL ANSWER GENERATION
+
 
 def generate_final_answer(user_query: str, columns, results):
     prompt = f"""
@@ -137,7 +144,7 @@ Provide a clear and concise natural language answer.
     return response.content.strip()
 
 
-# MAIN PIPELINE FUNCTION
+
 
 def run_sql_pipeline(user_query: str):
     try:

@@ -1,21 +1,18 @@
-from typing import TypedDict
+from typing import TypedDict, List,Annotated
 import os
 from dotenv import load_dotenv
+from langchain_huggingface import HuggingFaceEndpoint
 from langgraph.graph import StateGraph, END, START
+from langchain_huggingface import HuggingFaceEndpoint,ChatHuggingFace
 from langchain_google_genai import ChatGoogleGenerativeAI
-
-from app.router.router import route_query
 from app.rag.rag_pipeline import generate_rag_answer
 from app.sql_tool.sql_pipeline import run_sql_pipeline
 
-
-# Load environment variables
 load_dotenv()
 os.environ["GOOGLE_API_KEY"] = os.getenv("gemini")
+os.environ["HF_TOKEN"] = os.getenv("hface")
 
-# =====================================================
-# STATE DEFINITION
-# =====================================================
+
 
 class AgentState(TypedDict):
     query: str
@@ -23,91 +20,100 @@ class AgentState(TypedDict):
     answer: str
     retry: bool
     retry_count: int
+    history: List[str] 
 
 
-# =====================================================
-# LLM HELPER
-# =====================================================
 
 def get_llm():
-    return ChatGoogleGenerativeAI(
+    model = HuggingFaceEndpoint(repo_id="deepseek-ai/DeepSeek-V3",task="conversational")
+    deep = ChatHuggingFace(llm=model)
+    return deep
+    '''return ChatGoogleGenerativeAI(
         model="gemini-2.5-flash",
         temperature=0,
         google_api_key=os.getenv("gemini")
-    )
+    )'''
 
 
-# =====================================================
-# NODES
-# =====================================================
 
 def start_node(state: AgentState):
-    """
-    Initial entry node.
-    Can be used later for logging, memory init, etc.
-    """
+    if "history" not in state:
+        state["history"] = []
     return state
 
 
+
 def supervisor_node(state: AgentState):
-    """
-    Decides which tool to use (RAG or SQL).
-    """
     query = state["query"]
-    tool = route_query(query)
+    history = "\n".join(state.get("history", [])[-3:])
+
+    prompt = f"""
+    You are a routing agent.
+
+    Conversation History:
+    {history}
+
+    User Query:
+    {query}
+
+    Decide the best tool:
+    - sql → for database, metrics, numbers
+    - rag → for reports related,short summaries, explanations
+
+    Return ONLY one word:
+    sql or rag
+    """
+
+    llm = get_llm()
+    decision = llm.invoke(prompt).content.strip().lower()
+
+    if "sql" in decision:
+        tool = "sql"
+    else:
+        tool = "rag"
 
     return {"tool": tool}
 
 
-def tool_node(state: AgentState):
-    """
-    Executes the selected tool.
-    """
+
+def sql_node(state: AgentState):
     query = state["query"]
-    tool = state["tool"]
+    answer = run_sql_pipeline(query)
+    return {"answer": answer}
 
-    if tool == "sql":
-        answer = run_sql_pipeline(query)
-    else:
-        answer = generate_rag_answer(query)
 
+
+def rag_node(state: AgentState):
+    query = state["query"]
+    answer = generate_rag_answer(query)
     return {"answer": answer}
 
 
 def evaluator_node(state: AgentState):
-    """
-    Evaluates whether the generated answer
-    fully addresses the user question.
-    """
-
     query = state["query"]
     answer = state["answer"]
     retry_count = state.get("retry_count", 0)
 
-    # Prevent infinite loops
     if retry_count >= 1:
         return {"retry": False}
 
     prompt = f"""
-You are an answer evaluator.
+    You are an evaluator.
 
-User Question:
-{query}
+    Question:
+    {query}
 
-AI Answer:
-{answer}
+    Answer:
+    {answer}
 
-Does the answer fully and correctly address the user question?
+    Is this correct and complete?
 
-Respond with ONLY one word:
-- "yes"
-- "no"
-"""
+    Reply ONLY:
+    yes or no
+    """
 
     llm = get_llm()
-    response = llm.invoke(prompt)
-
-    decision = response.content.strip().lower()
+    decision = llm.invoke(prompt).content.strip().lower()
 
     if "yes" in decision:
         return {"retry": False}
@@ -118,35 +124,69 @@ Respond with ONLY one word:
         }
 
 
-# =====================================================
-# GRAPH BUILDER
-# =====================================================
+def retry_router(state: AgentState):
+    if state["retry_count"] >=1:
+        return END
+    if state["retry"]:
+        # Switch tool on retry
+        if state["tool"] == "sql":
+            return "rag_node"
+        else:
+            return "sql_node"
+    return END
+
+
+
+def memory_node(state: AgentState):
+    history = state.get("history", [])
+    history.append(f"User: {state['query']}")
+    history.append(f"AI: {state['answer']}")
+    return {"history": history}
+
+
 
 def build_graph():
     builder = StateGraph(AgentState)
 
-    # Add nodes
+  
     builder.add_node("start", start_node)
     builder.add_node("supervisor", supervisor_node)
-    builder.add_node("tool_executor", tool_node)
+    builder.add_node("sql_node", sql_node)
+    builder.add_node("rag_node", rag_node)
     builder.add_node("evaluator", evaluator_node)
+    builder.add_node("memory", memory_node)
 
-    # Define flow
+
     builder.add_edge(START, "start")
     builder.add_edge("start", "supervisor")
-    builder.add_edge("supervisor", "tool_executor")
-    builder.add_edge("tool_executor", "evaluator")
 
-    # Conditional retry logic
-    def should_retry(state: AgentState):
-        if state["retry"]:
-            return "tool_executor"
-        else:
-            return END
+   
+    builder.add_conditional_edges(
+        "supervisor",
+        lambda state: state["tool"],
+        {
+            "sql": "sql_node",
+            "rag": "rag_node"
+        }
+    )
 
+    
+    builder.add_edge("sql_node", "evaluator")
+    builder.add_edge("rag_node", "evaluator")
+
+    
     builder.add_conditional_edges(
         "evaluator",
-        should_retry
+        retry_router,
+        {
+            "sql_node": "sql_node",
+            "rag_node": "rag_node",
+            END: END
+        }
     )
+
+    
+    builder.add_edge("evaluator", "memory")
+    builder.add_edge("memory", END)
 
     return builder.compile()
